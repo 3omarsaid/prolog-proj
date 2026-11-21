@@ -1,0 +1,3 @@
+# Smart Home Lighting Control System - Dependencies
+# This project uses Python's standard library (tkinter, json, subprocess, unittest).
+# No external pip dependencies are required.
