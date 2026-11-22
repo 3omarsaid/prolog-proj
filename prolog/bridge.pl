@@ -5,9 +5,7 @@
 
 /** <module> Smart Home Lighting JSON Bridge
  *
- * Implements a robust JSON over standard I/O communication bridge between
- * external frontends (such as Python Tkinter) and the Prolog logic engine.
- * Enforces strict whitelisting on rooms, statuses, and action types.
+ * Provides a clean JSON interface over standard I/O for Python communication.
  */
 
 :- use_module(library(http/json)).
@@ -19,293 +17,95 @@
 :- use_module(main).
 
 %!  run_bridge is det.
-%
-%   Main bridge entry point for standard I/O subprocess execution:
-%   Reads a JSON dictionary from standard input, processes the requested
-%   operation, writes exactly one JSON response dictionary to standard output,
-%   flushes the output stream, and halts cleanly.
+%   Reads one JSON request from standard input, processes it, and writes JSON to standard output.
 run_bridge :-
     catch(
-        (   json_read_dict(current_input, RequestDict),
-            handle_request(RequestDict, ResponseDict)
-        ),
-        Error,
-        (   format(user_error, "[bridge error] Exception caught: ~w~n", [Error]),
-            ResponseDict = _{
-                status: "failure",
-                error_type: "bridge_exception",
-                message: "An internal error or malformed JSON request occurred"
-            }
-        )
+        ( json_read_dict(current_input, Req), handle_request(Req, Resp) ),
+        _Error,
+        Resp = _{status: "failure", error_type: "bridge_exception", message: "Malformed JSON or server error"}
     ),
-    json_write_dict(current_output, ResponseDict),
+    json_write_dict(current_output, Resp),
     nl(current_output),
     flush_output(current_output).
 
-%!  handle_request(+RequestDict, -ResponseDict) is det.
-%
-%   Dispatches and executes the requested operation.
-handle_request(Request, Response) :-
-    get_dict_value(Request, operation, Op),
-    !,
-    dispatch_operation(Op, Request, Response).
-
-handle_request(_Request, Response) :-
-    Response = _{
-        status: "failure",
-        error_type: "missing_operation",
-        message: "Request dictionary must contain an 'operation' field"
-    }.
-
-%!  dispatch_operation(+Operation, +Request, -Response) is det.
-%
-%   Handles specific operation types.
-
-% Operation: get_initial_state
-dispatch_operation(Op, _Request, Response) :-
-    is_op(Op, "get_initial_state"),
-    !,
-    initial_state(State),
-    state_to_json(State, JsonState),
-    Response = _{
-        status: "success",
-        initial_state: JsonState
-    }.
-
-% Operation: solve (Plan and Execute)
-dispatch_operation(Op, Request, Response) :-
-    is_op(Op, "solve"),
-    !,
-    (   parse_solve_request(Request, InitialState, Goal, MaxDepth)
-    ->  solve(InitialState, Goal, MaxDepth, Result),
-        solve_result_to_response(Result, Response)
-    ;   Response = _{
-            status: "failure",
-            error_type: "validation_error",
-            message: "Invalid initial state, goal, or search depth specification"
-        }
+%!  handle_request(+Request, -Response) is det.
+%   Dispatches the operation to the appropriate handler.
+handle_request(Req, Resp) :-
+    Op = Req.get(operation),
+    (   match_op(Op, "get_initial_state")
+    ->  initial_state(State),
+        maplist(light_to_dict, State, JsonState),
+        Resp = _{status: "success", initial_state: JsonState}
+    ;   match_op(Op, "solve")
+    ->  handle_solve(Req, Resp)
+    ;   match_op(Op, "manual_action")
+    ->  handle_manual(Req, Resp)
+    ;   Resp = _{status: "failure", error_type: "unknown_operation", message: "Unsupported operation"}
     ).
 
-% Operation: manual_action
-dispatch_operation(Op, Request, Response) :-
-    is_op(Op, "manual_action"),
-    !,
-    (   parse_manual_request(Request, InitialState, Action)
-    ->  manual_action(InitialState, Action, Result),
-        manual_result_to_response(Result, Response)
-    ;   Response = _{
-            status: "failure",
-            error_type: "validation_error",
-            message: "Invalid initial state or action parameters"
-        }
+match_op(Val, Target) :-
+    ( atom(Val) -> atom_string(Val, Target) ; Val == Target ), !.
+
+%!  handle_solve(+Request, -Response) is det.
+handle_solve(Req, Resp) :-
+    (   catch((maplist(dict_to_light, Req.initial, Initial),
+               maplist(dict_to_light, Req.goal, Goal)), _, fail)
+    ->  Depth = Req.get(max_depth, 10),
+        solve(Initial, Goal, Depth, Result),
+        (   Result = result(success, Plan, Trace, FinalState)
+        ->  maplist(action_to_dict, Plan, JsonPlan),
+            maplist(trace_to_dict, Trace, JsonTrace),
+            maplist(light_to_dict, FinalState, JsonFinal),
+            Resp = _{status: "success", plan: JsonPlan, trace: JsonTrace, final_state: JsonFinal, goal_reached: true}
+        ;   Result = result(failure, Reason, _)
+        ->  atom_string(Reason, ReasonStr),
+            Resp = _{status: "failure", error_type: ReasonStr, message: "Planning or validation failed"}
+        )
+    ;   Resp = _{status: "failure", error_type: "validation_error", message: "Invalid state or goal format"}
     ).
 
-% Unknown operation
-dispatch_operation(Op, _Request, Response) :-
-    format(string(Msg), "Unknown or unsupported operation: ~w", [Op]),
-    Response = _{
-        status: "failure",
-        error_type: "unsupported_operation",
-        message: Msg
-    }.
-
-%!  is_op(+Value, +ExpectedString) is semidet.
-%
-%   Matches operation name whether represented as atom or string.
-is_op(Val, Expected) :-
-    (   atom(Val), atom_string(Val, Expected)
-    ;   string(Val), Val = Expected
-    ),
-    !.
-
-%!  parse_solve_request(+Request, -Initial, -Goal, -MaxDepth) is semidet.
-%
-%   Extracts and validates input state, goal, and depth limit.
-parse_solve_request(Request, Initial, Goal, MaxDepth) :-
-    get_dict_value(Request, initial, JsonInitial),
-    parse_state_list(JsonInitial, Initial),
-    get_dict_value(Request, goal, JsonGoal),
-    parse_goal_list(JsonGoal, Goal),
-    (   get_dict_value(Request, max_depth, DepthVal), integer(DepthVal), DepthVal >= 0
-    ->  MaxDepth = DepthVal
-    ;   MaxDepth = 10
+%!  handle_manual(+Request, -Response) is det.
+handle_manual(Req, Resp) :-
+    (   catch((maplist(dict_to_light, Req.initial, Initial),
+               dict_to_action(Req.action, Action)), _, fail)
+    ->  manual_action(Initial, Action, Result),
+        (   Result = result(success, Action, Step, NewState)
+        ->  action_to_dict(Action, JsonAction),
+            trace_to_dict(Step, JsonStep),
+            maplist(light_to_dict, NewState, JsonNewState),
+            Resp = _{status: "success", action: JsonAction, trace: [JsonStep], final_state: JsonNewState}
+        ;   Result = result(failure, Reason, _)
+        ->  atom_string(Reason, ReasonStr),
+            Resp = _{status: "failure", error_type: ReasonStr, message: "Action cannot be applied"}
+        )
+    ;   Resp = _{status: "failure", error_type: "validation_error", message: "Invalid state or action format"}
     ).
 
-%!  parse_manual_request(+Request, -Initial, -Action) is semidet.
-%
-%   Extracts and validates current state and requested action term.
-parse_manual_request(Request, Initial, Action) :-
-    get_dict_value(Request, initial, JsonInitial),
-    parse_state_list(JsonInitial, Initial),
-    get_dict_value(Request, action, JsonAction),
-    parse_action_dict(JsonAction, Action).
+% --- Conversions between JSON dicts and Prolog terms ---
 
-%!  parse_action_dict(+JsonAction, -Action) is semidet.
-%
-%   Extracts action type and room using strict whitelist matching.
-parse_action_dict(JsonAction, Action) :-
-    get_dict_value(JsonAction, type, TypeVal),
-    get_dict_value(JsonAction, room, RoomVal),
-    whitelist_action_type(TypeVal, ActionType),
-    whitelist_room(RoomVal, Room),
-    Action =.. [ActionType, Room].
+dict_to_light(Dict, light(Room, Status)) :-
+    to_room(Dict.room, Room),
+    to_status(Dict.status, Status).
 
-%!  parse_state_list(+JsonList, -State) is semidet.
-%
-%   Parses a JSON list of {room: R, status: S} into light(Room, Status) terms.
-parse_state_list(JsonList, State) :-
-    is_list(JsonList),
-    maplist(parse_light_item, JsonList, State).
+light_to_dict(light(Room, Status), _{room: Room, status: Status}).
 
-%!  parse_goal_list(+JsonList, -Goal) is semidet.
-%
-%   Parses a partial or complete JSON goal list into light(Room, Status) terms.
-parse_goal_list(JsonList, Goal) :-
-    is_list(JsonList),
-    maplist(parse_light_item, JsonList, Goal).
+dict_to_action(Dict, Action) :-
+    to_room(Dict.room, Room),
+    Type = Dict.type,
+    ( (Type == "turn_on" ; Type == turn_on)   -> Action = turn_on(Room)
+    ; (Type == "turn_off" ; Type == turn_off) -> Action = turn_off(Room)
+    ).
 
-%!  parse_light_item(+Dict, -LightTerm) is semidet.
-%
-%   Converts an individual {room: R, status: S} dictionary into light(Room, Status).
-parse_light_item(Dict, light(Room, Status)) :-
-    get_dict_value(Dict, room, RoomVal),
-    get_dict_value(Dict, status, StatusVal),
-    whitelist_room(RoomVal, Room),
-    whitelist_status(StatusVal, Status).
+action_to_dict(turn_on(Room), _{type: "turn_on", room: Room}).
+action_to_dict(turn_off(Room), _{type: "turn_off", room: Room}).
 
-%!  whitelist_room(+Input, -Room) is semidet.
-%
-%   Strictly maps allowed room inputs to domain atoms without creating new atoms.
-whitelist_room("living_room", living_room) :- !.
-whitelist_room(living_room,   living_room) :- !.
-whitelist_room("bedroom",     bedroom)     :- !.
-whitelist_room(bedroom,       bedroom)     :- !.
-whitelist_room("kitchen",     kitchen)     :- !.
-whitelist_room(kitchen,       kitchen)     :- !.
-whitelist_room("bathroom",    bathroom)    :- !.
-whitelist_room(bathroom,      bathroom)    :- !.
+trace_to_dict(step(Action, Room, Old, New), _{type: Type, room: Room, before: Old, after: New}) :-
+    ( Action = turn_on(_) -> Type = "turn_on" ; Type = "turn_off" ).
 
-%!  whitelist_status(+Input, -Status) is semidet.
-%
-%   Strictly maps allowed status inputs to domain atoms.
-whitelist_status("on",  on)  :- !.
-whitelist_status(on,    on)  :- !.
-whitelist_status("off", off) :- !.
-whitelist_status(off,   off) :- !.
+to_room(Val, Room) :-
+    member(Room, [living_room, bedroom, kitchen, bathroom]),
+    ( Val == Room ; atom_string(Room, Val) ), !.
 
-%!  whitelist_action_type(+Input, -ActionType) is semidet.
-%
-%   Strictly maps allowed action types to functor atoms.
-whitelist_action_type("turn_on",  turn_on)  :- !.
-whitelist_action_type(turn_on,    turn_on)  :- !.
-whitelist_action_type("turn_off", turn_off) :- !.
-whitelist_action_type(turn_off,   turn_off) :- !.
-
-%!  get_dict_value(+Dict, +Key, -Val) is semidet.
-%
-%   Retrieves value from Dict ensuring key is an atom.
-get_dict_value(Dict, Key, Val) :-
-    is_dict(Dict),
-    (   atom(Key)
-    ->  AtomKey = Key
-    ;   string(Key)
-    ->  atom_string(AtomKey, Key)
-    ),
-    get_dict(AtomKey, Dict, Val).
-
-%!  solve_result_to_response(+Result, -Response) is det.
-%
-%   Transforms Prolog solve/4 result into JSON response dict.
-solve_result_to_response(result(success, Plan, Trace, FinalState), Response) :-
-    plan_to_json(Plan, JsonPlan),
-    trace_to_json(Trace, JsonTrace),
-    state_to_json(FinalState, JsonFinalState),
-    Response = _{
-        status: "success",
-        plan: JsonPlan,
-        trace: JsonTrace,
-        final_state: JsonFinalState,
-        goal_reached: true
-    }.
-
-solve_result_to_response(result(failure, Reason, _State), Response) :-
-    format_failure_message(Reason, Msg),
-    atom_string(Reason, ReasonStr),
-    Response = _{
-        status: "failure",
-        error_type: ReasonStr,
-        message: Msg
-    }.
-
-%!  manual_result_to_response(+Result, -Response) is det.
-%
-%   Transforms Prolog manual_action/3 result into JSON response dict.
-manual_result_to_response(result(success, Action, step(Action, Room, OldStatus, NewStatus), NewState), Response) :-
-    action_to_json(Action, JsonAction),
-    trace_step_to_json(step(Action, Room, OldStatus, NewStatus), JsonStep),
-    state_to_json(NewState, JsonNewState),
-    Response = _{
-        status: "success",
-        action: JsonAction,
-        trace: [JsonStep],
-        final_state: JsonNewState
-    }.
-
-manual_result_to_response(result(failure, Reason, _State), Response) :-
-    format_failure_message(Reason, Msg),
-    atom_string(Reason, ReasonStr),
-    Response = _{
-        status: "failure",
-        error_type: ReasonStr,
-        message: Msg
-    }.
-
-%!  format_failure_message(+Reason, -Message) is det.
-%
-%   Returns human-readable explanation of failure reasons.
-format_failure_message(invalid_initial_state, "The provided house state is structurally invalid or incomplete.") :- !.
-format_failure_message(invalid_goal, "The specified goal contains unknown rooms, duplicate entries, or invalid statuses.") :- !.
-format_failure_message(invalid_action, "The requested action is not recognized or targets an unknown room.") :- !.
-format_failure_message(inapplicable_action, "The requested action cannot be applied because the light is already in the target status.") :- !.
-format_failure_message(no_valid_plan, "No valid action sequence could be found to reach the goal within the search depth limit.") :- !.
-format_failure_message(execution_error, "An error occurred while executing the action sequence.") :- !.
-format_failure_message(goal_not_reached, "Execution completed but the final state does not satisfy the requested goal.") :- !.
-format_failure_message(Reason, Msg) :-
-    format(string(Msg), "Operation failed with reason: ~w", [Reason]).
-
-%!  state_to_json(+State, -JsonList) is det.
-state_to_json([], []).
-state_to_json([light(Room, Status) | Rest], [_{room: RoomStr, status: StatusStr} | RestJson]) :-
-    atom_string(Room, RoomStr),
-    atom_string(Status, StatusStr),
-    state_to_json(Rest, RestJson).
-
-%!  plan_to_json(+Plan, -JsonList) is det.
-plan_to_json([], []).
-plan_to_json([Action | Rest], [JsonAction | RestJson]) :-
-    action_to_json(Action, JsonAction),
-    plan_to_json(Rest, RestJson).
-
-%!  action_to_json(+Action, -JsonAction) is det.
-action_to_json(turn_on(Room), _{type: "turn_on", room: RoomStr}) :-
-    atom_string(Room, RoomStr).
-action_to_json(turn_off(Room), _{type: "turn_off", room: RoomStr}) :-
-    atom_string(Room, RoomStr).
-
-%!  trace_to_json(+Trace, -JsonList) is det.
-trace_to_json([], []).
-trace_to_json([Step | Rest], [JsonStep | RestJson]) :-
-    trace_step_to_json(Step, JsonStep),
-    trace_to_json(Rest, RestJson).
-
-%!  trace_step_to_json(+Step, -JsonStep) is det.
-trace_step_to_json(step(turn_on(Room), Room, Old, New),
-                   _{type: "turn_on", room: RoomStr, before: OldStr, after: NewStr}) :-
-    atom_string(Room, RoomStr),
-    atom_string(Old, OldStr),
-    atom_string(New, NewStr).
-trace_step_to_json(step(turn_off(Room), Room, Old, New),
-                   _{type: "turn_off", room: RoomStr, before: OldStr, after: NewStr}) :-
-    atom_string(Room, RoomStr),
-    atom_string(Old, OldStr),
-    atom_string(New, NewStr).
+to_status(Val, Status) :-
+    member(Status, [on, off]),
+    ( Val == Status ; atom_string(Status, Val) ), !.

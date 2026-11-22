@@ -1,7 +1,7 @@
 """Smart Home Lighting Control Application (Tkinter GUI).
 
-Provides an interactive dashboard for manual light control and automated
-goal planning & execution, powered strictly by the SWI-Prolog logic backend.
+Interactive dashboard for manual light control and automated goal planning & execution,
+powered strictly by SWI-Prolog.
 """
 
 from __future__ import annotations
@@ -9,74 +9,14 @@ from __future__ import annotations
 import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 try:
-    from gui.prolog_client import PrologClient, PrologClientError, PrologExecutionError
-    from gui.styles import (
-        BG_CARD,
-        BG_CONTROL,
-        BG_MAIN,
-        BORDER_COLOR,
-        BTN_OFF_BG,
-        BTN_ON_BG,
-        BTN_PRIMARY_BG,
-        BTN_SECONDARY_BG,
-        ERROR_COLOR,
-        FONT_BODY,
-        FONT_BUTTON,
-        FONT_CODE,
-        FONT_ROOM_NAME,
-        FONT_SECTION,
-        FONT_STATUS_BADGE,
-        FONT_SUBTITLE,
-        FONT_TITLE,
-        INFO_COLOR,
-        ROOM_METADATA,
-        STATUS_OFF_BG,
-        STATUS_OFF_BORDER,
-        STATUS_OFF_FG,
-        STATUS_ON_BG,
-        STATUS_ON_BORDER,
-        STATUS_ON_FG,
-        SUCCESS_COLOR,
-        TEXT_MUTED,
-        TEXT_PRIMARY,
-        TEXT_SECONDARY,
-    )
+    from gui import styles as st
+    from gui.prolog_client import PrologClient, PrologError
 except ImportError:
-    from prolog_client import PrologClient, PrologClientError, PrologExecutionError
-    from styles import (
-        BG_CARD,
-        BG_CONTROL,
-        BG_MAIN,
-        BORDER_COLOR,
-        BTN_OFF_BG,
-        BTN_ON_BG,
-        BTN_PRIMARY_BG,
-        BTN_SECONDARY_BG,
-        ERROR_COLOR,
-        FONT_BODY,
-        FONT_BUTTON,
-        FONT_CODE,
-        FONT_ROOM_NAME,
-        FONT_SECTION,
-        FONT_STATUS_BADGE,
-        FONT_SUBTITLE,
-        FONT_TITLE,
-        INFO_COLOR,
-        ROOM_METADATA,
-        STATUS_OFF_BG,
-        STATUS_OFF_BORDER,
-        STATUS_OFF_FG,
-        STATUS_ON_BG,
-        STATUS_ON_BORDER,
-        STATUS_ON_FG,
-        SUCCESS_COLOR,
-        TEXT_MUTED,
-        TEXT_PRIMARY,
-        TEXT_SECONDARY,
-    )
+    import styles as st
+    from prolog_client import PrologError, PrologClient
 
 
 class SmartHomeApp:
@@ -87,18 +27,16 @@ class SmartHomeApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Smart Home Lighting Control — Prolog Backend")
-        self.root.geometry("1020x760")
-        self.root.minsize(920, 680)
-        self.root.configure(bg=BG_MAIN)
+        self.root.geometry("1000x720")
+        self.root.minsize(900, 640)
+        self.root.configure(bg=st.BG_MAIN)
 
-        # Initialize Prolog client
         try:
             self.client = PrologClient()
-        except PrologClientError as e:
-            messagebox.showerror("Prolog Initialization Error", str(e))
+        except PrologError as e:
+            messagebox.showerror("Prolog Error", str(e))
             sys.exit(1)
 
-        # In-memory house state synchronized strictly from Prolog
         self.current_state: List[Dict[str, str]] = []
         self.room_widgets: Dict[str, Dict[str, Any]] = {}
         self.goal_vars: Dict[str, tk.StringVar] = {}
@@ -107,469 +45,193 @@ class SmartHomeApp:
         self._load_initial_state()
 
     def _build_ui(self) -> None:
-        """Constructs all visual components of the dashboard."""
-        # Top Header
-        header_frame = tk.Frame(self.root, bg=BG_MAIN, pady=12, padx=20)
-        header_frame.pack(fill=tk.X)
+        """Constructs the dashboard sections."""
+        # Header
+        hdr = tk.Frame(self.root, bg=st.BG_MAIN, pady=10, padx=15)
+        hdr.pack(fill=tk.X)
+        tk.Label(hdr, text="Smart Home Lighting Control", font=st.FONT_TITLE, fg=st.TEXT_PRIMARY, bg=st.BG_MAIN).pack(anchor=tk.W)
+        tk.Label(hdr, text="SWI-Prolog Logic Engine | Depth-Limited DFS | Sequential Execution",
+                 font=st.FONT_SUBTITLE, fg=st.TEXT_SECONDARY, bg=st.BG_MAIN).pack(anchor=tk.W)
 
-        title_lbl = tk.Label(
-            header_frame,
-            text="Smart Home Lighting Control System",
-            font=FONT_TITLE,
-            fg=TEXT_PRIMARY,
-            bg=BG_MAIN,
-        )
-        title_lbl.pack(anchor=tk.W)
+        # Body: Left Column (Rooms + Goals), Right Column (Log)
+        body = tk.Frame(self.root, bg=st.BG_MAIN, padx=15, pady=5)
+        body.pack(fill=tk.BOTH, expand=True)
 
-        subtitle_lbl = tk.Label(
-            header_frame,
-            text="SWI-Prolog Logic Engine | Depth-Limited DFS Planner | Deterministic Execution",
-            font=FONT_SUBTITLE,
-            fg=TEXT_SECONDARY,
-            bg=BG_MAIN,
-        )
-        subtitle_lbl.pack(anchor=tk.W)
+        left = tk.Frame(body, bg=st.BG_MAIN)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+        right = tk.Frame(body, bg=st.BG_MAIN, width=420)
+        right.pack(side=tk.RIGHT, fill=tk.BOTH, expand=False)
 
-        # Main Container (Split into Left Column: Rooms & Goals, Right Column: Logs)
-        main_frame = tk.Frame(self.root, bg=BG_MAIN, padx=20, pady=5)
-        main_frame.pack(fill=tk.BOTH, expand=True)
+        # --- 1. Current Rooms / Manual Control ---
+        rooms_sec = tk.LabelFrame(left, text=" 🏠 Current State & Manual Controls ", font=st.FONT_SECTION,
+                                  fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, padx=10, pady=10)
+        rooms_sec.pack(fill=tk.X, pady=(0, 10))
 
-        left_col = tk.Frame(main_frame, bg=BG_MAIN)
-        left_col.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+        grid = tk.Frame(rooms_sec, bg=st.BG_CONTROL)
+        grid.pack(fill=tk.X)
+        for i, room in enumerate(self.SUPPORTED_ROOMS):
+            card = self._create_room_card(grid, room)
+            card.grid(row=i // 2, column=i % 2, padx=6, pady=6, sticky="nsew")
+            grid.columnconfigure(i % 2, weight=1)
 
-        right_col = tk.Frame(main_frame, bg=BG_MAIN, width=420)
-        right_col.pack(side=tk.RIGHT, fill=tk.BOTH, expand=False, padx=(10, 0))
+        # --- 2. Desired Goal & Planning ---
+        plan_sec = tk.LabelFrame(left, text=" 🎯 Desired Goal & Planning ", font=st.FONT_SECTION,
+                                 fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, padx=10, pady=10)
+        plan_sec.pack(fill=tk.X)
 
-        # --- Section 1: Room Status Cards & Manual Controls ---
-        rooms_section = tk.LabelFrame(
-            left_col,
-            text=" 🏠 Current House State & Manual Controls ",
-            font=FONT_SECTION,
-            fg=TEXT_PRIMARY,
-            bg=BG_CONTROL,
-            padx=12,
-            pady=12,
-            relief=tk.RIDGE,
-            bd=1,
-        )
-        rooms_section.pack(fill=tk.X, pady=(0, 15))
-
-        grid_frame = tk.Frame(rooms_section, bg=BG_CONTROL)
-        grid_frame.pack(fill=tk.X)
-
-        for idx, room in enumerate(self.SUPPORTED_ROOMS):
-            row = idx // 2
-            col = idx % 2
-            card = self._create_room_card(grid_frame, room)
-            card.grid(row=row, column=col, padx=8, pady=8, sticky="nsew")
-            grid_frame.columnconfigure(col, weight=1)
-
-        # --- Section 2: Desired Goal & Automatic Planning ---
-        plan_section = tk.LabelFrame(
-            left_col,
-            text=" 🎯 Desired Goal & Automated Planning ",
-            font=FONT_SECTION,
-            fg=TEXT_PRIMARY,
-            bg=BG_CONTROL,
-            padx=12,
-            pady=12,
-            relief=tk.RIDGE,
-            bd=1,
-        )
-        plan_section.pack(fill=tk.X)
-
-        selectors_frame = tk.Frame(plan_section, bg=BG_CONTROL)
-        selectors_frame.pack(fill=tk.X, pady=(0, 10))
-
-        for idx, room in enumerate(self.SUPPORTED_ROOMS):
-            meta = ROOM_METADATA.get(room, {"label": room, "icon": ""})
-            row_frame = tk.Frame(selectors_frame, bg=BG_CONTROL)
-            row_frame.pack(fill=tk.X, pady=3)
-
-            lbl = tk.Label(
-                row_frame,
-                text=f"{meta['icon']} {meta['label']}:",
-                font=FONT_BODY,
-                fg=TEXT_PRIMARY,
-                bg=BG_CONTROL,
-                width=16,
-                anchor=tk.W,
-            )
-            lbl.pack(side=tk.LEFT)
+        for room in self.SUPPORTED_ROOMS:
+            meta = st.ROOM_METADATA.get(room, {"label": room, "icon": ""})
+            row = tk.Frame(plan_sec, bg=st.BG_CONTROL)
+            row.pack(fill=tk.X, pady=2)
+            tk.Label(row, text=f"{meta['icon']} {meta['label']}:", font=st.FONT_BODY,
+                     fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, width=15, anchor=tk.W).pack(side=tk.LEFT)
 
             var = tk.StringVar(value="Keep Current")
             self.goal_vars[room] = var
+            for opt in ["Keep Current", "ON", "OFF"]:
+                tk.Radiobutton(row, text=opt, variable=var, value=opt, font=st.FONT_BODY,
+                               fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, selectcolor=st.BG_CARD,
+                               activebackground=st.BG_CONTROL, activeforeground=st.TEXT_PRIMARY).pack(side=tk.LEFT, padx=4)
 
-            for option in ["Keep Current", "ON", "OFF"]:
-                rb = tk.Radiobutton(
-                    row_frame,
-                    text=option,
-                    variable=var,
-                    value=option,
-                    font=FONT_BODY,
-                    fg=TEXT_PRIMARY,
-                    bg=BG_CONTROL,
-                    activebackground=BG_CONTROL,
-                    activeforeground=TEXT_PRIMARY,
-                    selectcolor=BG_CARD,
-                    padx=6,
-                )
-                rb.pack(side=tk.LEFT)
-
-        # Action Buttons for Planning
-        btn_box = tk.Frame(plan_section, bg=BG_CONTROL)
+        # Buttons
+        btn_box = tk.Frame(plan_sec, bg=st.BG_CONTROL)
         btn_box.pack(fill=tk.X, pady=(10, 0))
+        tk.Button(btn_box, text="⚡ Generate Plan & Execute", font=st.FONT_BUTTON, fg="#FFFFFF",
+                  bg=st.BTN_PRIMARY_BG, padx=10, pady=6, command=self._on_plan_and_execute).pack(side=tk.LEFT, padx=(0, 6))
+        tk.Button(btn_box, text="Clear Goal", font=st.FONT_BODY, fg=st.TEXT_PRIMARY,
+                  bg=st.BTN_SECONDARY_BG, padx=8, pady=5, command=self._clear_goal).pack(side=tk.LEFT, padx=3)
+        tk.Button(btn_box, text="Reset Initial State", font=st.FONT_BODY, fg=st.TEXT_PRIMARY,
+                  bg=st.BTN_SECONDARY_BG, padx=8, pady=5, command=self._reset_state).pack(side=tk.RIGHT)
 
-        self.btn_plan = tk.Button(
-            btn_box,
-            text="⚡ Generate Plan & Execute",
-            font=FONT_BUTTON,
-            fg="#FFFFFF",
-            bg=BTN_PRIMARY_BG,
-            activebackground=BTN_PRIMARY_BG,
-            relief=tk.FLAT,
-            padx=14,
-            pady=8,
-            cursor="hand2",
-            command=self._on_plan_and_execute,
-        )
-        self.btn_plan.pack(side=tk.LEFT, padx=(0, 8))
+        # --- 3. Execution Log ---
+        log_sec = tk.LabelFrame(right, text=" 📜 Execution Log & Trace ", font=st.FONT_SECTION,
+                                fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, padx=8, pady=8)
+        log_sec.pack(fill=tk.BOTH, expand=True)
 
-        btn_reset_goal = tk.Button(
-            btn_box,
-            text="Clear Goal",
-            font=FONT_BODY,
-            fg=TEXT_PRIMARY,
-            bg=BTN_SECONDARY_BG,
-            activebackground=BTN_SECONDARY_BG,
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            command=self._clear_goal_selectors,
-        )
-        btn_reset_goal.pack(side=tk.LEFT, padx=4)
-
-        btn_reset_state = tk.Button(
-            btn_box,
-            text="Reset to Initial State",
-            font=FONT_BODY,
-            fg=TEXT_PRIMARY,
-            bg=BTN_SECONDARY_BG,
-            activebackground=BTN_SECONDARY_BG,
-            relief=tk.FLAT,
-            padx=10,
-            pady=6,
-            cursor="hand2",
-            command=self._reset_to_default_state,
-        )
-        btn_reset_state.pack(side=tk.RIGHT)
-
-        # --- Section 3: Execution Log & Results Display ---
-        log_section = tk.LabelFrame(
-            right_col,
-            text=" 📜 Execution Log & Planner Output ",
-            font=FONT_SECTION,
-            fg=TEXT_PRIMARY,
-            bg=BG_CONTROL,
-            padx=10,
-            pady=10,
-            relief=tk.RIDGE,
-            bd=1,
-        )
-        log_section.pack(fill=tk.BOTH, expand=True)
-
-        self.log_text = tk.Text(
-            log_section,
-            font=FONT_CODE,
-            bg="#0B1120",
-            fg="#E2E8F0",
-            insertbackground="#FFFFFF",
-            relief=tk.FLAT,
-            wrap=tk.WORD,
-            padx=10,
-            pady=10,
-        )
-        log_scroll = ttk.Scrollbar(log_section, orient=tk.VERTICAL, command=self.log_text.yview)
-        self.log_text.configure(yscrollcommand=log_scroll.set)
-        log_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.log_text = tk.Text(log_sec, font=st.FONT_CODE, bg="#0B1120", fg="#E2E8F0", wrap=tk.WORD, padx=8, pady=8)
+        scroll = ttk.Scrollbar(log_sec, orient=tk.VERTICAL, command=self.log_text.yview)
+        self.log_text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Configure Text Tags for Coloring
-        self.log_text.tag_configure("header", font=("Segoe UI", 11, "bold"), foreground=INFO_COLOR)
-        self.log_text.tag_configure("plan_step", font=FONT_CODE, foreground="#FCD34D")
-        self.log_text.tag_configure("exec_step", font=FONT_CODE, foreground="#6EE7B7")
-        self.log_text.tag_configure("success", font=("Segoe UI", 11, "bold"), foreground=SUCCESS_COLOR)
-        self.log_text.tag_configure("error", font=("Segoe UI", 10, "bold"), foreground=ERROR_COLOR)
-        self.log_text.tag_configure("muted", font=FONT_CODE, foreground=TEXT_MUTED)
+        self.log_text.tag_configure("header", font=("Segoe UI", 10, "bold"), foreground=st.INFO_COLOR)
+        self.log_text.tag_configure("step", font=st.FONT_CODE, foreground="#6EE7B7")
+        self.log_text.tag_configure("success", font=("Segoe UI", 10, "bold"), foreground=st.SUCCESS_COLOR)
+        self.log_text.tag_configure("error", font=("Segoe UI", 10, "bold"), foreground=st.ERROR_COLOR)
 
-        # Bottom Status Bar
-        self.status_bar = tk.Label(
-            self.root,
-            text="Ready — Connected to SWI-Prolog",
-            font=FONT_SUBTITLE,
-            fg=TEXT_SECONDARY,
-            bg=BG_CARD,
-            anchor=tk.W,
-            padx=15,
-            pady=4,
-        )
+        # Status Bar
+        self.status_bar = tk.Label(self.root, text=" Ready — Connected to SWI-Prolog",
+                                   font=st.FONT_SUBTITLE, fg=st.TEXT_SECONDARY, bg=st.BG_CARD, anchor=tk.W, pady=3)
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
     def _create_room_card(self, parent: tk.Widget, room: str) -> tk.Frame:
-        """Builds a single room control card."""
-        meta = ROOM_METADATA.get(room, {"label": room, "icon": "💡"})
-        card = tk.Frame(parent, bg=BG_CARD, padx=12, pady=12, relief=tk.SOLID, bd=1)
+        """Builds a single room display card."""
+        meta = st.ROOM_METADATA.get(room, {"label": room, "icon": "💡"})
+        card = tk.Frame(parent, bg=st.BG_CARD, padx=10, pady=10, relief=tk.SOLID, bd=1)
 
-        # Card Title
-        lbl_title = tk.Label(
-            card,
-            text=f"{meta['icon']} {meta['label']}",
-            font=FONT_ROOM_NAME,
-            fg=TEXT_PRIMARY,
-            bg=BG_CARD,
-        )
-        lbl_title.pack(anchor=tk.W, pady=(0, 6))
+        tk.Label(card, text=f"{meta['icon']} {meta['label']}", font=st.FONT_ROOM_NAME,
+                 fg=st.TEXT_PRIMARY, bg=st.BG_CARD).pack(anchor=tk.W, pady=(0, 4))
 
-        # Status Badge
-        lbl_status = tk.Label(
-            card,
-            text="OFF",
-            font=FONT_STATUS_BADGE,
-            fg=STATUS_OFF_FG,
-            bg=STATUS_OFF_BG,
-            padx=10,
-            pady=3,
-            relief=tk.SOLID,
-            bd=1,
-        )
-        lbl_status.pack(anchor=tk.W, pady=(0, 10))
+        lbl_status = tk.Label(card, text="OFF", font=st.FONT_STATUS_BADGE, fg=st.STATUS_OFF_FG,
+                              bg=st.STATUS_OFF_BG, padx=8, pady=2, relief=tk.SOLID, bd=1)
+        lbl_status.pack(anchor=tk.W, pady=(0, 8))
 
-        # Action Button (Turn ON / Turn OFF)
-        btn_toggle = tk.Button(
-            card,
-            text="Turn ON",
-            font=FONT_BUTTON,
-            fg="#FFFFFF",
-            bg=BTN_ON_BG,
-            activebackground=BTN_ON_BG,
-            relief=tk.FLAT,
-            padx=12,
-            pady=5,
-            cursor="hand2",
-            command=lambda r=room: self._on_manual_toggle(r),
-        )
-        btn_toggle.pack(fill=tk.X)
+        btn = tk.Button(card, text="Turn ON", font=st.FONT_BUTTON, fg="#FFFFFF", bg=st.BTN_ON_BG,
+                        relief=tk.FLAT, pady=4, command=lambda r=room: self._on_manual_toggle(r))
+        btn.pack(fill=tk.X)
 
-        self.room_widgets[room] = {
-            "card": card,
-            "status_label": lbl_status,
-            "toggle_button": btn_toggle,
-        }
+        self.room_widgets[room] = {"status_label": lbl_status, "toggle_button": btn}
         return card
 
     def _load_initial_state(self) -> None:
-        """Retrieves and displays the default initial state from Prolog."""
+        """Fetches default state from Prolog."""
         try:
             self.current_state = self.client.get_initial_state()
             self._update_ui_state()
-            self._log_info("System initialized with default house state from Prolog domain.")
-        except PrologClientError as e:
-            self._log_error(f"Failed to load initial state: {e}")
-            self._set_status(f"Error connecting to Prolog: {e}", is_error=True)
+            self._log("System loaded with default initial state from Prolog.", "header")
+        except PrologError as e:
+            self._log(f"Error loading state: {e}", "error")
 
     def _update_ui_state(self) -> None:
-        """Refreshes all room card badges and button texts based on self.current_state."""
+        """Synchronizes card labels and buttons with authoritative self.current_state."""
         for item in self.current_state:
-            room = item["room"]
-            status = item["status"]
-
+            room, status = item["room"], item["status"]
             if room not in self.room_widgets:
                 continue
-
-            widgets = self.room_widgets[room]
-            lbl = widgets["status_label"]
-            btn = widgets["toggle_button"]
-
+            lbl = self.room_widgets[room]["status_label"]
+            btn = self.room_widgets[room]["toggle_button"]
             if status == "on":
-                lbl.configure(
-                    text="💡 ON",
-                    fg=STATUS_ON_FG,
-                    bg=STATUS_ON_BG,
-                )
-                btn.configure(
-                    text="Turn OFF",
-                    bg=BTN_OFF_BG,
-                    activebackground=BTN_OFF_BG,
-                )
+                lbl.configure(text="💡 ON", fg=st.STATUS_ON_FG, bg=st.STATUS_ON_BG)
+                btn.configure(text="Turn OFF", bg=st.BTN_OFF_BG)
             else:
-                lbl.configure(
-                    text="⚫ OFF",
-                    fg=STATUS_OFF_FG,
-                    bg=STATUS_OFF_BG,
-                )
-                btn.configure(
-                    text="Turn ON",
-                    bg=BTN_ON_BG,
-                    activebackground=BTN_ON_BG,
-                )
+                lbl.configure(text="⚫ OFF", fg=st.STATUS_OFF_FG, bg=st.STATUS_OFF_BG)
+                btn.configure(text="Turn ON", bg=st.BTN_ON_BG)
 
     def _on_manual_toggle(self, room: str) -> None:
-        """Executes a single room manual action through the Prolog backend."""
-        # Find current status of room
-        current_status = next(
-            (item["status"] for item in self.current_state if item["room"] == room), None
-        )
-        if not current_status:
-            return
-
-        action_type = "turn_off" if current_status == "on" else "turn_on"
-        meta = ROOM_METADATA.get(room, {"label": room})
-
-        self._set_status(f"Executing manual action {action_type}({room}) via Prolog...")
-
+        """Executes a single room action via Prolog."""
+        status = next((r["status"] for r in self.current_state if r["room"] == room), None)
+        action_type = "turn_off" if status == "on" else "turn_on"
         try:
             result = self.client.manual_action(self.current_state, room, action_type)
             self.current_state = result["final_state"]
             self._update_ui_state()
-
-            before_status = "OFF" if action_type == "turn_on" else "ON"
-            after_status = "ON" if action_type == "turn_on" else "OFF"
-
-            self._log_header("\n[Manual Control Action]")
-            self._log_step(
-                f"✓ {meta['label']}: {before_status} → {after_status} (Success via Prolog)",
-                tag="exec_step",
-            )
-            self._set_status(f"Manual action executed: {room} is now {after_status}")
-
-        except PrologExecutionError as e:
-            self._log_error(f"Prolog rejected action: {e.message}")
-            self._set_status(f"Action Rejected: {e.message}", is_error=True)
-            messagebox.showwarning("Action Inapplicable", e.message)
-        except PrologClientError as e:
-            self._log_error(f"Bridge error: {e}")
-            self._set_status("Communication error with Prolog", is_error=True)
+            label = st.ROOM_METADATA.get(room, {}).get("label", room)
+            self._log(f"✓ Manual: {label} changed to {action_type.replace('turn_', '').upper()}", "step")
+            self.status_bar.configure(text=f" Updated {room} via Prolog.")
+        except PrologError as e:
+            messagebox.showwarning("Action Inapplicable", e.message or str(e))
+            self._log(f"Action rejected: {e}", "error")
 
     def _on_plan_and_execute(self) -> None:
-        """Constructs partial goal, queries Prolog planner, and executes plan."""
-        # Collect requested goal items (ignoring 'Keep Current')
-        goal: List[Dict[str, str]] = []
-        for room, var in self.goal_vars.items():
-            val = var.get().lower()
-            if val in ["on", "off"]:
-                goal.append({"room": room, "status": val})
-
-        self._log_header("\n==========================================")
-        self._log_header("  AUTOMATIC PLANNING & EXECUTION REQUEST  ")
-        self._log_header("==========================================")
-
+        """Collects goal, runs DFS planner via Prolog, and updates state with trace."""
+        goal = [{"room": r, "status": v.get().lower()} for r, v in self.goal_vars.items() if v.get().lower() in ["on", "off"]]
+        self._log("\n--- Planning Request ---", "header")
         if not goal:
-            self._log_info("Goal specification: All rooms set to 'Keep Current'. No plan needed.")
-            self._log_success("\n✓ Goal already satisfied (Zero actions required).")
-            self._set_status("No changes requested.")
+            self._log("All rooms set to 'Keep Current'. No plan needed.", "step")
+            self._log("✓ Goal already reached.", "success")
             return
 
-        goal_desc = ", ".join(f"{g['room']}={g['status']}" for g in goal)
-        self._log_info(f"Target Goal: [{goal_desc}]")
-        self._set_status("Querying Prolog planner...")
-
         try:
-            # Query Prolog backend
-            result = self.client.solve_and_execute(self.current_state, goal, max_depth=10)
+            res = self.client.solve_and_execute(self.current_state, goal)
+            plan, trace = res.get("plan", []), res.get("trace", [])
 
-            plan = result.get("plan", [])
-            trace = result.get("trace", [])
-            final_state = result.get("final_state", [])
-
-            # Display Planned Actions
-            self._log_header("\nGenerated Plan:")
+            self._log("Generated Plan:")
             if not plan:
-                self._log_info("  (Empty plan — current state already satisfies the goal)")
-            else:
-                for idx, step in enumerate(plan, 1):
-                    room_lbl = ROOM_METADATA.get(step["room"], {}).get("label", step["room"])
-                    action_lbl = "Turn ON" if step["type"] == "turn_on" else "Turn OFF"
-                    self._log_step(f"  {idx}. {action_lbl} {room_lbl}", tag="plan_step")
+                self._log("  (Goal already satisfied, 0 steps)")
+            for i, p in enumerate(plan, 1):
+                lbl = st.ROOM_METADATA.get(p['room'], {}).get('label', p['room'])
+                self._log(f"  {i}. {p['type'].replace('_', ' ').title()} {lbl}", "step")
 
-            # Display Sequential Execution Trace
-            self._log_header("\nExecution Trace:")
-            if not trace:
-                self._log_info("  (Zero transitions executed)")
-            else:
-                for idx, step in enumerate(trace, 1):
-                    room_lbl = ROOM_METADATA.get(step["room"], {}).get("label", step["room"])
-                    before = step["before"].upper()
-                    after = step["after"].upper()
-                    self._log_step(
-                        f"  ✓ Step {idx}: {room_lbl}: {before} → {after} (Applied)",
-                        tag="exec_step",
-                    )
+            self._log("Execution Trace:")
+            for t in trace:
+                lbl = st.ROOM_METADATA.get(t['room'], {}).get('label', t['room'])
+                self._log(f"  ✓ {lbl}: {t['before'].upper()} → {t['after'].upper()}", "step")
 
-            # Update authoritative in-memory state and UI cards
-            if final_state:
-                self.current_state = final_state
+            if res.get("final_state"):
+                self.current_state = res["final_state"]
                 self._update_ui_state()
+            self._log("🎉 Goal Reached Successfully!\n", "success")
+            self.status_bar.configure(text=" Goal executed and reached successfully.")
+        except PrologError as e:
+            self._log(f"Planning failed: {e}", "error")
+            messagebox.showwarning("Planning Result", e.message or str(e))
 
-            # Final Verification Banner
-            self._log_header("\nFinal House State:")
-            for item in self.current_state:
-                room_lbl = ROOM_METADATA.get(item["room"], {}).get("label", item["room"])
-                self._log_info(f"  • {room_lbl}: {item['status'].upper()}")
+    def _clear_goal(self) -> None:
+        for v in self.goal_vars.values():
+            v.set("Keep Current")
 
-            self._log_success("\n🎉 Result: Goal Reached Successfully!")
-            self._set_status("Goal reached successfully via Prolog planning and execution!")
-
-        except PrologExecutionError as e:
-            self._log_error(f"\nProlog Planning/Execution Failed: [{e.error_type}] {e.message}")
-            self._set_status(f"Planning failed: {e.message}", is_error=True)
-            messagebox.showwarning("Planning Result", e.message)
-        except PrologClientError as e:
-            self._log_error(f"\nSystem Error: {e}")
-            self._set_status("Communication error with Prolog backend", is_error=True)
-
-    def _clear_goal_selectors(self) -> None:
-        """Resets all goal selectors to 'Keep Current'."""
-        for var in self.goal_vars.values():
-            var.set("Keep Current")
-        self._set_status("Goal selectors reset to 'Keep Current'.")
-
-    def _reset_to_default_state(self) -> None:
-        """Resets current house state back to default domain state."""
-        self._clear_goal_selectors()
+    def _reset_state(self) -> None:
+        self._clear_goal()
         self._load_initial_state()
-        self._set_status("House state reset to domain default.")
 
-    # Logging and status helpers
-    def _log_header(self, text: str) -> None:
-        self.log_text.insert(tk.END, text + "\n", "header")
-        self.log_text.see(tk.END)
-
-    def _log_info(self, text: str) -> None:
-        self.log_text.insert(tk.END, text + "\n", "muted")
-        self.log_text.see(tk.END)
-
-    def _log_step(self, text: str, tag: str = "plan_step") -> None:
+    def _log(self, text: str, tag: str = "") -> None:
         self.log_text.insert(tk.END, text + "\n", tag)
         self.log_text.see(tk.END)
 
-    def _log_success(self, text: str) -> None:
-        self.log_text.insert(tk.END, text + "\n", "success")
-        self.log_text.see(tk.END)
-
-    def _log_error(self, text: str) -> None:
-        self.log_text.insert(tk.END, text + "\n", "error")
-        self.log_text.see(tk.END)
-
-    def _set_status(self, text: str, is_error: bool = False) -> None:
-        color = ERROR_COLOR if is_error else TEXT_SECONDARY
-        self.status_bar.configure(text=f" {text}", fg=color)
-
 
 def main() -> None:
-    """Application entry point."""
     root = tk.Tk()
-    app = SmartHomeApp(root)
+    _app = SmartHomeApp(root)
     root.mainloop()
 
 
