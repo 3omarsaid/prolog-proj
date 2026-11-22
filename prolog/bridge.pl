@@ -1,111 +1,86 @@
 :- module(bridge, [
-    run_bridge/0,
-    handle_request/2
+    run_bridge/0
 ]).
 
 /** <module> Smart Home Lighting JSON Bridge
  *
- * Provides a clean JSON interface over standard I/O for Python communication.
+ * Simple bridge between Python/Tkinter and Prolog logic.
+ * Reads JSON from standard input, calls Prolog, and writes JSON to standard output.
  */
 
 :- use_module(library(http/json)).
 :- use_module(domain).
 :- use_module(actions).
 :- use_module(state).
-:- use_module(planner).
-:- use_module(execution).
 :- use_module(main).
 
-%!  run_bridge is det.
-%   Reads one JSON request from standard input, processes it, and writes JSON to standard output.
+%!  run_bridge
+%   Reads JSON request from standard input, processes it, and writes JSON to standard output.
 run_bridge :-
-    catch(
-        ( json_read_dict(current_input, Req), handle_request(Req, Resp) ),
-        _Error,
-        Resp = _{status: "failure", error_type: "bridge_exception", message: "Malformed JSON or server error"}
-    ),
+    json_read_dict(current_input, Req),
+    ( handle(Req, Resp) -> true ; Resp = json{status: "failure", error_type: "unknown_error"} ),
     json_write_dict(current_output, Resp),
     nl(current_output),
     flush_output(current_output).
 
-%!  handle_request(+Request, -Response) is det.
-%   Dispatches the operation to the appropriate handler.
-handle_request(Req, Resp) :-
-    Op = Req.get(operation),
-    (   match_op(Op, "get_initial_state")
-    ->  initial_state(State),
-        maplist(light_to_dict, State, JsonState),
-        Resp = _{status: "success", initial_state: JsonState}
-    ;   match_op(Op, "solve")
-    ->  handle_solve(Req, Resp)
-    ;   match_op(Op, "manual_action")
-    ->  handle_manual(Req, Resp)
-    ;   Resp = _{status: "failure", error_type: "unknown_operation", message: "Unsupported operation"}
+% 1. Get initial house state
+handle(Req, json{status: "success", initial_state: JsonState}) :-
+    (Req.operation == "get_initial_state" ; Req.operation == get_initial_state), !,
+    initial_state(State),
+    state_to_json(State, JsonState).
+
+% 2. Manual control action (turn_on / turn_off)
+handle(Req, Resp) :-
+    (Req.operation == "manual_action" ; Req.operation == manual_action), !,
+    json_to_state(Req.initial, State),
+    atom_string(Type, Req.action.type),
+    atom_string(Room, Req.action.room),
+    Action =.. [Type, Room],
+    manual_action(State, Action, Result),
+    (   Result = result(success, Action, step(Action, Room, Old, New), NewState)
+    ->  state_to_json(NewState, JsonFinal),
+        Resp = json{status: "success", final_state: JsonFinal, trace: [json{room: Room, before: Old, after: New}]}
+    ;   Result = result(failure, Reason, _)
+    ->  atom_string(Reason, ReasonStr),
+        Resp = json{status: "failure", error_type: ReasonStr}
     ).
 
-match_op(Val, Target) :-
-    ( atom(Val) -> atom_string(Val, Target) ; Val == Target ), !.
-
-%!  handle_solve(+Request, -Response) is det.
-handle_solve(Req, Resp) :-
-    (   catch((maplist(dict_to_light, Req.initial, Initial),
-               maplist(dict_to_light, Req.goal, Goal)), _, fail)
-    ->  Depth = Req.get(max_depth, 10),
-        solve(Initial, Goal, Depth, Result),
+% 3. Automated planning and execution
+handle(Req, Resp) :-
+    (Req.operation == "solve" ; Req.operation == solve), !,
+    json_to_state(Req.initial, State),
+    json_to_state(Req.goal, Goal),
+    (   \+ valid_goal(Goal)
+    ->  Resp = json{status: "failure", error_type: "validation_error"}
+    ;   solve(State, Goal, 10, Result),
         (   Result = result(success, Plan, Trace, FinalState)
-        ->  maplist(action_to_dict, Plan, JsonPlan),
-            maplist(trace_to_dict, Trace, JsonTrace),
-            maplist(light_to_dict, FinalState, JsonFinal),
-            Resp = _{status: "success", plan: JsonPlan, trace: JsonTrace, final_state: JsonFinal, goal_reached: true}
+        ->  state_to_json(FinalState, JsonFinal),
+            plan_to_json(Plan, JsonPlan),
+            trace_to_json(Trace, JsonTrace),
+            Resp = json{status: "success", plan: JsonPlan, trace: JsonTrace, final_state: JsonFinal, goal_reached: true}
         ;   Result = result(failure, Reason, _)
         ->  atom_string(Reason, ReasonStr),
-            Resp = _{status: "failure", error_type: ReasonStr, message: "Planning or validation failed"}
+            Resp = json{status: "failure", error_type: ReasonStr}
         )
-    ;   Resp = _{status: "failure", error_type: "validation_error", message: "Invalid state or goal format"}
     ).
 
-%!  handle_manual(+Request, -Response) is det.
-handle_manual(Req, Resp) :-
-    (   catch((maplist(dict_to_light, Req.initial, Initial),
-               dict_to_action(Req.action, Action)), _, fail)
-    ->  manual_action(Initial, Action, Result),
-        (   Result = result(success, Action, Step, NewState)
-        ->  action_to_dict(Action, JsonAction),
-            trace_to_dict(Step, JsonStep),
-            maplist(light_to_dict, NewState, JsonNewState),
-            Resp = _{status: "success", action: JsonAction, trace: [JsonStep], final_state: JsonNewState}
-        ;   Result = result(failure, Reason, _)
-        ->  atom_string(Reason, ReasonStr),
-            Resp = _{status: "failure", error_type: ReasonStr, message: "Action cannot be applied"}
-        )
-    ;   Resp = _{status: "failure", error_type: "validation_error", message: "Invalid state or action format"}
-    ).
+% --- Conversions between Prolog terms and JSON dicts ---
 
-% --- Conversions between JSON dicts and Prolog terms ---
+state_to_json([], []).
+state_to_json([light(R, S) | T], [json{room: R, status: S} | OutT]) :-
+    state_to_json(T, OutT).
 
-dict_to_light(Dict, light(Room, Status)) :-
-    to_room(Dict.room, Room),
-    to_status(Dict.status, Status).
+json_to_state([], []).
+json_to_state([D | T], [light(R, S) | OutT]) :-
+    atom_string(R, D.room),
+    atom_string(S, D.status),
+    json_to_state(T, OutT).
 
-light_to_dict(light(Room, Status), _{room: Room, status: Status}).
+plan_to_json([], []).
+plan_to_json([Action | T], [json{type: Type, room: Room} | OutT]) :-
+    Action =.. [Type, Room],
+    plan_to_json(T, OutT).
 
-dict_to_action(Dict, Action) :-
-    to_room(Dict.room, Room),
-    Type = Dict.type,
-    ( (Type == "turn_on" ; Type == turn_on)   -> Action = turn_on(Room)
-    ; (Type == "turn_off" ; Type == turn_off) -> Action = turn_off(Room)
-    ).
-
-action_to_dict(turn_on(Room), _{type: "turn_on", room: Room}).
-action_to_dict(turn_off(Room), _{type: "turn_off", room: Room}).
-
-trace_to_dict(step(Action, Room, Old, New), _{type: Type, room: Room, before: Old, after: New}) :-
-    ( Action = turn_on(_) -> Type = "turn_on" ; Type = "turn_off" ).
-
-to_room(Val, Room) :-
-    member(Room, [living_room, bedroom, kitchen, bathroom]),
-    ( Val == Room ; atom_string(Room, Val) ), !.
-
-to_status(Val, Status) :-
-    member(Status, [on, off]),
-    ( Val == Status ; atom_string(Status, Val) ), !.
+trace_to_json([], []).
+trace_to_json([step(_, Room, Old, New) | T], [json{room: Room, before: Old, after: New} | OutT]) :-
+    trace_to_json(T, OutT).
