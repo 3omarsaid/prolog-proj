@@ -44,13 +44,13 @@ initial_state([
 %
 %   Validates that State is a complete, well-formed house state:
 %   1. It is a proper list of length 4.
-%   2. It contains exactly one valid entry light(Room, Status) for every supported room.
-%   3. No duplicate rooms, unknown rooms, or invalid statuses exist.
+%   2. It contains exactly one entry for each of the 4 distinct supported rooms
+%      with a valid status (on/off). By pigeonhole principle, length 4 plus
+%      all 4 distinct rooms guarantees no duplicate or unknown rooms.
 valid_state(State) :-
     is_list(State),
     length(State, 4),
     all_rooms_valid(State),
-    no_duplicate_rooms(State),
     !.
 
 %!  all_rooms_valid(+State) is semidet.
@@ -71,7 +71,8 @@ all_rooms_valid(State) :-
 valid_goal(Goal) :-
     is_list(Goal),
     check_goal_elements(Goal),
-    no_duplicate_rooms(Goal).
+    no_duplicate_rooms(Goal),
+    !.
 
 %!  check_goal_elements(+GoalList) is semidet.
 %

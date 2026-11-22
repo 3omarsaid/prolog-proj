@@ -40,7 +40,7 @@ test(reject_missing_room, [fail]) :-
     ]).
 
 test(reject_duplicate_room, [fail]) :-
-    % State with duplicate living_room
+    % State with duplicate living_room and missing bedroom
     valid_state([
         light(living_room, off),
         light(living_room, on),
@@ -137,6 +137,10 @@ test(result_fails_for_inapplicable_action, [fail]) :-
     initial_state(S0), % living_room is off
     result(turn_off(living_room), S0, _).
 
+test(result_fails_for_unknown_room, [fail]) :-
+    initial_state(S0),
+    result(turn_on(balcony), S0, _).
+
 test(goal_reached_partial_true) :-
     initial_state(S0), % bedroom: on, bathroom: on
     goal_reached(S0, [light(bedroom, on), light(bathroom, on)]).
@@ -185,6 +189,15 @@ test(fail_cleanly_on_invalid_goal, [fail]) :-
     initial_state(S0),
     plan(S0, [light(swimming_pool, on)], 5, _Plan).
 
+test(plan_rejects_invalid_initial_state, [fail]) :-
+    % Incomplete state (missing bedroom)
+    InvalidState = [light(living_room, off), light(kitchen, off), light(bathroom, on)],
+    plan(InvalidState, [light(living_room, on)], 5, _Plan).
+
+test(plan_rejects_negative_depth, [fail]) :-
+    initial_state(S0),
+    plan(S0, [light(living_room, on)], -1, _Plan).
+
 :- end_tests(planner_tests).
 
 
@@ -208,12 +221,24 @@ test(execute_plan_sequential_state_and_trace) :-
     member(light(bedroom, off), FinalState),
     member(light(kitchen, off), FinalState),
     member(light(bathroom, on), FinalState),
+    valid_state(FinalState),
     % Verify trace
     Trace = [
         step(turn_on(living_room), living_room, off, on),
         step(turn_off(bedroom), bedroom, on, off)
     ],
     !.
+
+test(execute_plan_preserves_valid_state) :-
+    initial_state(S0),
+    Plan = [turn_on(living_room), turn_off(bedroom), turn_on(kitchen)],
+    execute_plan(S0, Plan, FinalState, _Trace),
+    valid_state(FinalState),
+    !.
+
+test(execute_plan_rejects_invalid_initial_state, [fail]) :-
+    InvalidState = [light(living_room, off), light(kitchen, off)],
+    execute_plan(InvalidState, [], _, _).
 
 test(execute_fails_on_illegal_action_sequence, [fail]) :-
     initial_state(S0),
@@ -237,9 +262,17 @@ test(solve_success, [nondet]) :-
     length(Trace, 2),
     goal_reached(FinalState, Goal).
 
+test(solve_failure_invalid_initial_state) :-
+    Invalid = [light(living_room, off)],
+    solve(Invalid, [light(living_room, on)], 5, result(failure, invalid_initial_state, Invalid)).
+
 test(solve_failure_invalid_goal) :-
     initial_state(S0),
     solve(S0, [light(garden, on)], 5, result(failure, invalid_goal, S0)).
+
+test(solve_failure_invalid_depth) :-
+    initial_state(S0),
+    solve(S0, [light(living_room, on)], -3, result(failure, invalid_max_depth, S0)).
 
 test(solve_failure_depth_exceeded) :-
     initial_state(S0),
@@ -251,6 +284,7 @@ test(manual_action_success) :-
     manual_action(S0, turn_on(living_room), result(success, turn_on(living_room), Step, NewState)),
     Step = step(turn_on(living_room), living_room, off, on),
     member(light(living_room, on), NewState),
+    valid_state(NewState),
     !.
 
 test(manual_action_inapplicable) :-
@@ -260,6 +294,10 @@ test(manual_action_inapplicable) :-
 test(manual_action_invalid_room) :-
     initial_state(S0),
     manual_action(S0, turn_on(cellar), result(failure, invalid_action, S0)).
+
+test(manual_action_invalid_initial_state) :-
+    Invalid = [light(living_room, off)],
+    manual_action(Invalid, turn_on(living_room), result(failure, invalid_initial_state, Invalid)).
 
 :- end_tests(main_facade_tests).
 

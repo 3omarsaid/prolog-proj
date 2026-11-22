@@ -14,7 +14,8 @@
 
 %!  plan(+Initial, +Goal, +MaxDepth, -Plan) is semidet.
 %
-%   Finds an ordered action sequence Plan from Initial to Goal within MaxDepth.
+%   Public entry point: validates boundary inputs (Initial state, Goal, MaxDepth)
+%   and launches depth-limited search with visited-state loop prevention.
 plan(Initial, Goal, MaxDepth, Plan) :-
     integer(MaxDepth),
     MaxDepth >= 0,
@@ -26,8 +27,9 @@ plan(Initial, Goal, MaxDepth, Plan) :-
 %
 %   Recursive Depth-Limited DFS:
 %   - Base Case: Goal is already reached -> empty plan.
-%   - Recursive Step: Try an action that advances an unmet goal condition,
-%     apply it to get NextState, check visited list, and search deeper.
+%   - Recursive Step: Selects an action addressing an unmet goal condition,
+%     applies it via result/3 (which enforces precondition applicability),
+%     prevents cycles via the Visited list, and recurses with decremented depth.
 dfs(State, Goal, _, _, []) :-
     goal_reached(State, Goal),
     !.
@@ -35,7 +37,6 @@ dfs(State, Goal, _, _, []) :-
 dfs(State, Goal, Depth, Visited, [Action | RestPlan]) :-
     Depth > 0,
     relevant_action(Goal, State, Action),
-    applicable(Action, State),
     result(Action, State, NextState),
     \+ member(NextState, Visited),
     NewDepth is Depth - 1,
@@ -43,7 +44,7 @@ dfs(State, Goal, Depth, Visited, [Action | RestPlan]) :-
 
 %!  relevant_action(+Goal, +State, -Action) is nondet.
 %
-%   Chooses actions that transition an unsatisfied room towards its goal status.
+%   Generates candidate actions that transition an unsatisfied room towards its goal status.
 relevant_action(Goal, State, turn_on(Room)) :-
     member(light(Room, on), Goal),
     member(light(Room, off), State).

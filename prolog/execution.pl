@@ -14,25 +14,31 @@
 :- use_module(actions).
 :- use_module(state).
 
-%!  execute_plan(+CurrentState, +Plan, -FinalState, -Trace) is semidet.
+%!  execute_plan(+InitialState, +Plan, -FinalState, -Trace) is semidet.
 %
-%   Applies an ordered list of actions Plan sequentially starting from CurrentState:
-%   - Base Case: An empty plan produces no state change and an empty trace.
-%   - Recursive Step: For the head action, verifies applicability, extracts transition
-%     details (Room, OldStatus, NewStatus), computes NextState via result/3, records
-%     the step in Trace, and recursively executes the remaining actions.
-%   Fails cleanly if any action in the plan is invalid or inapplicable.
-execute_plan(State, [], State, []) :-
-    valid_state(State),
-    !.
+%   Public entry point: validates that InitialState is a valid complete state
+%   and Plan is a list, then delegates to execute_steps/4.
+%   Fails cleanly if the initial state is invalid, plan is malformed,
+%   or any action in the plan is illegal or inapplicable.
+execute_plan(InitialState, Plan, FinalState, Trace) :-
+    valid_state(InitialState),
+    is_list(Plan),
+    execute_steps(InitialState, Plan, FinalState, Trace).
 
-execute_plan(CurrentState, [Action | RestActions], FinalState, [TraceStep | RestTrace]) :-
-    valid_state(CurrentState),
+%!  execute_steps(+CurrentState, +Plan, -FinalState, -Trace) is semidet.
+%
+%   Internal recursive step executor:
+%   - Base Case: An empty plan produces no state change and an empty trace.
+%   - Recursive Step: For each action, extracts expected transition details,
+%     applies result/3 (which verifies precondition applicability and performs the transition),
+%     records the step in Trace, and recursively executes the remainder of the plan.
+execute_steps(State, [], State, []) :-
+    !.
+execute_steps(CurrentState, [Action | RestActions], FinalState, [TraceStep | RestTrace]) :-
     action_info(Action, Room, OldStatus, NewStatus),
-    applicable(Action, CurrentState),
     result(Action, CurrentState, NextState),
     TraceStep = step(Action, Room, OldStatus, NewStatus),
-    execute_plan(NextState, RestActions, FinalState, RestTrace).
+    execute_steps(NextState, RestActions, FinalState, RestTrace).
 
 %!  action_info(+Action, -Room, -OldStatus, -NewStatus) is semidet.
 %
