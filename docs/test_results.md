@@ -13,9 +13,9 @@ This document records the automated and demonstration test results for the **Sma
 | **State Transitions** | `state_tests` | SWI-Prolog PlUnit | 6 | 6 | 0 | **PASSED** |
 | **DFS Planner** | `planner_tests` | SWI-Prolog PlUnit | 7 | 7 | 0 | **PASSED** |
 | **Plan Execution** | `execution_tests` | SWI-Prolog PlUnit | 5 | 5 | 0 | **PASSED** |
-| **Application Facade** | `main_facade_tests` | SWI-Prolog PlUnit | 9 | 9 | 0 | **PASSED** |
+| **Application Facade** | `main_facade_tests` | SWI-Prolog PlUnit | 14 | 14 | 0 | **PASSED** |
 | **Python Client / Bridge** | `TestPrologClient` | Python `unittest` | 7 | 7 | 0 | **PASSED** |
-| **Total** | | | **51** | **51** | **0** | **100% SUCCESS** |
+| **Total** | | | **56** | **56** | **0** | **100% SUCCESS** |
 
 ---
 
@@ -119,8 +119,13 @@ This document records the automated and demonstration test results for the **Sma
 % [38/44] main_facade_tests:solve_invalid_goal ...... passed (0.000 sec)
 % [39/44] main_facade_tests:solve_invalid_depth ..... passed (0.000 sec)
 % [40/44] main_facade_tests:solve_depth_exceeded .... passed (0.000 sec)
-% [41/44] main_facade_tests:manual_action_success ... passed (0.000 sec)
-% [42/44] main_facade_tests:manual_action_inapplicable passed (0.000 sec)
-% [43/44] main_facade_tests:manual_action_invalid_room passed (0.000 sec)
-% [44/44] main_facade_tests:manual_action_invalid_init passed (0.000 sec)
+% [41/49] main_facade_tests:manual_action_success ... passed (0.000 sec)
+% [42/49] main_facade_tests:manual_action_inapplicable passed (0.000 sec)
+% [43/49] main_facade_tests:manual_action_invalid_room passed (0.000 sec)
+% [44/49] main_facade_tests:manual_action_invalid_init passed (0.000 sec)
+% [45/49] main_facade_tests:manual_action_4_success .. passed (0.000 sec)
+% [46/49] main_facade_tests:manual_action_4_failure .. passed (0.000 sec)
+% [47/49] main_facade_tests:manual_action_by_room_success passed (0.000 sec)
+% [48/49] main_facade_tests:manual_action_by_room_invalid passed (0.000 sec)
+% [49/49] main_facade_tests:solve_3_default_depth .... passed (0.000 sec)
 ```

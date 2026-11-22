@@ -126,14 +126,18 @@ Comprehensive documentation of all public and internal predicates implemented in
 
 ### `manual_action(+Initial, +Action, -Result)`
 - **Mode:** `det`
-- **Description:** Validates and executes a single action term against `Initial`.
+- **Description:** Validates and executes a single action term against `Initial` in a single pass without duplicate applicability checks.
 - **Returns:**
   - `result(success, Action, StepTrace, NewState)`
   - `result(failure, Reason, Initial)` where `Reason` is `invalid_initial_state`, `invalid_action`, or `inapplicable_action`.
 
-### `manual_action(+Initial, +Room, +ActionType, -Result)`
+### `manual_action(+Initial, +Action, -NewState, -Status)`
 - **Mode:** `det`
-- **Description:** Atom-based overload for manual control, constructing `Action =.. [ActionType, Room]`.
+- **Description:** 4-argument state/status interface returning resulting state and status atom (`success` or `failure`).
+
+### `manual_action_by_room(+Initial, +Room, +ActionType, -Result)`
+- **Mode:** `det`
+- **Description:** Convenience entry point accepting room and action type as separate atoms, converting to `Action` and calling `manual_action/3`.
 
 ---
 

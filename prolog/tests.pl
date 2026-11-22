@@ -299,6 +299,37 @@ test(manual_action_invalid_initial_state) :-
     Invalid = [light(living_room, off)],
     manual_action(Invalid, turn_on(living_room), result(failure, invalid_initial_state, Invalid)).
 
+test(manual_action_4_success) :-
+    initial_state(S0),
+    manual_action(S0, turn_on(living_room), NewState, Status),
+    Status == success,
+    member(light(living_room, on), NewState),
+    !.
+
+test(manual_action_4_failure) :-
+    initial_state(S0), % bedroom is on
+    manual_action(S0, turn_on(bedroom), NewState, Status),
+    Status == failure,
+    NewState == S0,
+    !.
+
+test(manual_action_by_room_success) :-
+    initial_state(S0),
+    manual_action_by_room(S0, living_room, turn_on, result(success, turn_on(living_room), _, NewState)),
+    member(light(living_room, on), NewState),
+    !.
+
+test(manual_action_by_room_invalid) :-
+    initial_state(S0),
+    manual_action_by_room(S0, basement, turn_on, result(failure, invalid_action, S0)).
+
+test(solve_3_default_depth) :-
+    initial_state(S0),
+    solve(S0, [light(living_room, on)], result(success, Plan, _Trace, FinalState)),
+    Plan == [turn_on(living_room)],
+    member(light(living_room, on), FinalState),
+    !.
+
 :- end_tests(main_facade_tests).
 
 
