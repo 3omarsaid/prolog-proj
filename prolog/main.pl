@@ -1,4 +1,5 @@
 :- module(main, [
+    solve/2,
     solve/3,
     solve/4,
     manual_action/3,
@@ -16,6 +17,11 @@
 :- use_module(state).
 :- use_module(planner).
 :- use_module(execution).
+
+%!  solve(+Initial, -Result)
+solve(Initial, Result) :-
+    goal_state(Goal),
+    solve(Initial, Goal, Result).
 
 %!  solve(+Initial, +Goal, -Result)
 solve(Initial, Goal, Result) :-

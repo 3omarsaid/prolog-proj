@@ -1,4 +1,6 @@
 :- module(planner, [
+    plan/2,
+    plan/3,
     plan/4
 ]).
 
@@ -11,6 +13,19 @@
 :- use_module(domain).
 :- use_module(actions).
 :- use_module(state).
+
+%!  plan(+Initial, -Plan) is semidet.
+%
+%   Convenience wrapper using the default goal_state/1 and depth limit of 10.
+plan(Initial, Plan) :-
+    goal_state(Goal),
+    plan(Initial, Goal, Plan).
+
+%!  plan(+Initial, +Goal, -Plan) is semidet.
+%
+%   Convenience wrapper using the default depth limit of 10.
+plan(Initial, Goal, Plan) :-
+    plan(Initial, Goal, 10, Plan).
 
 %!  plan(+Initial, +Goal, +MaxDepth, -Plan) is semidet.
 %

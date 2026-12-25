@@ -1,5 +1,6 @@
 """Prolog Client Interface for Smart Home Lighting System.
 
+Secondary GUI Ownership: [Member 7 - bridge.pl]
 Communicates with the SWI-Prolog JSON bridge over standard input/output.
 """
 

@@ -1,4 +1,9 @@
-"""Visual design tokens, color palette, and styling configuration for the Smart Home GUI."""
+"""Visual design tokens, color palette, and styling configuration for the Smart Home GUI.
+
+Secondary GUI Ownership:
+- [Member 3 - state.pl]:  Card layout, ON/OFF status badge colors & general theme palette.
+- [Member 1 - domain.pl]: ROOM_METADATA matching supported domain rooms.
+"""
 
 # Color Palette (Modern Slate & Radiant Accents)
 BG_MAIN = "#0F172A"          # Dark slate navy
@@ -45,7 +50,7 @@ FONT_BODY = ("Segoe UI", 10, "normal")
 FONT_BUTTON = ("Segoe UI", 10, "bold")
 FONT_CODE = ("Consolas", 10, "normal")
 
-# Room Display Metadata
+# [Member 1 - domain.pl] Room Display Metadata
 ROOM_METADATA = {
     "living_room": {"label": "Living Room", "icon": "🛋️"},
     "bedroom": {"label": "Bedroom", "icon": "🛏️"},

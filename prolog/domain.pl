@@ -2,13 +2,14 @@
     room/1,
     status/1,
     initial_state/1,
+    goal_state/1,
     valid_state/1,
     valid_goal/1
 ]).
 
 /** <module> Smart Home Lighting Domain
  *
- * Defines rooms, statuses, initial state, and validation rules.
+ * Defines rooms, statuses, initial state, default goal state, and validation rules.
  */
 
 % Supported rooms and statuses
@@ -28,8 +29,29 @@ initial_state([
     light(bathroom, on)
 ]).
 
-%!  valid_state(+State)
-%   A state is valid if it contains all 4 supported rooms with valid statuses.
+% Default final goal state (Turn on living room, turn off bedroom)
+goal_state([
+    light(living_room, on),
+    light(bedroom, off)
+]).
+
+%!  valid_state(?State)
+%   Represents or validates any valid 4-room house state.
+%   When State is unbound, enumerates valid complete house states.
+%   When State is bound, verifies it contains all 4 supported rooms with valid statuses.
+valid_state(State) :-
+    var(State),
+    !,
+    State = [
+        light(living_room, S1),
+        light(bedroom, S2),
+        light(kitchen, S3),
+        light(bathroom, S4)
+    ],
+    status(S1),
+    status(S2),
+    status(S3),
+    status(S4).
 valid_state(State) :-
     is_list(State),
     length(State, 4),

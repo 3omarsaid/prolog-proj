@@ -1,7 +1,16 @@
-"""Smart Home Lighting Control Application (Tkinter GUI).
+"""Smart Home Lighting Control Application (Tkinter GUI - Bonus).
 
 Interactive dashboard for manual light control and automated goal planning & execution,
 powered strictly by SWI-Prolog.
+
+GUI Secondary Ownership Map (mirrors Prolog modules):
+- Member 1 (domain.pl):    Supported rooms list, initial state loading & reset.
+- Member 2 (actions.pl):   Manual toggle buttons & manual action handler.
+- Member 3 (state.pl):     Room state cards & live UI state synchronization.
+- Member 4 (planner.pl):   Desired goal selection panel & plan request builder.
+- Member 5 (execution.pl): Execution log, plan steps & trace output panel.
+- Member 6 (main.pl):      Main window setup, layout, header, status bar & entry point.
+- Member 7 (bridge.pl):    Prolog JSON client (gui/prolog_client.py).
 """
 
 from __future__ import annotations
@@ -22,8 +31,10 @@ except ImportError:
 class SmartHomeApp:
     """Main GUI Application window and interaction controller."""
 
+    # [Member 1 - domain.pl] Supported rooms matching domain definitions
     SUPPORTED_ROOMS = ["living_room", "bedroom", "kitchen", "bathroom"]
 
+    # [Member 6 - main.pl] Main window setup, Prolog client initialization & error handling
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Smart Home Lighting Control — Prolog Backend")
@@ -44,9 +55,10 @@ class SmartHomeApp:
         self._build_ui()
         self._load_initial_state()
 
+    # [Member 6 - main.pl] Dashboard layout, header, and status bar
     def _build_ui(self) -> None:
         """Constructs the dashboard sections."""
-        # Header
+        # Header (Member 6)
         hdr = tk.Frame(self.root, bg=st.BG_MAIN, pady=10, padx=15)
         hdr.pack(fill=tk.X)
         tk.Label(hdr, text="Smart Home Lighting Control", font=st.FONT_TITLE, fg=st.TEXT_PRIMARY, bg=st.BG_MAIN).pack(anchor=tk.W)
@@ -62,7 +74,7 @@ class SmartHomeApp:
         right = tk.Frame(body, bg=st.BG_MAIN, width=420)
         right.pack(side=tk.RIGHT, fill=tk.BOTH, expand=False)
 
-        # --- 1. Current Rooms / Manual Control ---
+        # --- 1. Current Rooms / Manual Control [Member 3 - state.pl & Member 2 - actions.pl] ---
         rooms_sec = tk.LabelFrame(left, text=" 🏠 Current State & Manual Controls ", font=st.FONT_SECTION,
                                   fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, padx=10, pady=10)
         rooms_sec.pack(fill=tk.X, pady=(0, 10))
@@ -74,7 +86,7 @@ class SmartHomeApp:
             card.grid(row=i // 2, column=i % 2, padx=6, pady=6, sticky="nsew")
             grid.columnconfigure(i % 2, weight=1)
 
-        # --- 2. Desired Goal & Planning ---
+        # --- 2. Desired Goal & Planning [Member 4 - planner.pl] ---
         plan_sec = tk.LabelFrame(left, text=" 🎯 Desired Goal & Planning ", font=st.FONT_SECTION,
                                  fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, padx=10, pady=10)
         plan_sec.pack(fill=tk.X)
@@ -103,7 +115,7 @@ class SmartHomeApp:
         tk.Button(btn_box, text="Reset Initial State", font=st.FONT_BODY, fg=st.TEXT_PRIMARY,
                   bg=st.BTN_SECONDARY_BG, padx=8, pady=5, command=self._reset_state).pack(side=tk.RIGHT)
 
-        # --- 3. Execution Log ---
+        # --- 3. Execution Log [Member 5 - execution.pl] ---
         log_sec = tk.LabelFrame(right, text=" 📜 Execution Log & Trace ", font=st.FONT_SECTION,
                                 fg=st.TEXT_PRIMARY, bg=st.BG_CONTROL, padx=8, pady=8)
         log_sec.pack(fill=tk.BOTH, expand=True)
@@ -119,11 +131,12 @@ class SmartHomeApp:
         self.log_text.tag_configure("success", font=("Segoe UI", 10, "bold"), foreground=st.SUCCESS_COLOR)
         self.log_text.tag_configure("error", font=("Segoe UI", 10, "bold"), foreground=st.ERROR_COLOR)
 
-        # Status Bar
+        # Status Bar [Member 6 - main.pl]
         self.status_bar = tk.Label(self.root, text=" Ready — Connected to SWI-Prolog",
                                    font=st.FONT_SUBTITLE, fg=st.TEXT_SECONDARY, bg=st.BG_CARD, anchor=tk.W, pady=3)
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
+    # [Member 3 - state.pl] Room card & status badge | [Member 2 - actions.pl] Toggle button
     def _create_room_card(self, parent: tk.Widget, room: str) -> tk.Frame:
         """Builds a single room display card."""
         meta = st.ROOM_METADATA.get(room, {"label": room, "icon": "💡"})
@@ -143,6 +156,7 @@ class SmartHomeApp:
         self.room_widgets[room] = {"status_label": lbl_status, "toggle_button": btn}
         return card
 
+    # [Member 1 - domain.pl] Load default initial state from Prolog
     def _load_initial_state(self) -> None:
         """Fetches default state from Prolog."""
         try:
@@ -152,6 +166,7 @@ class SmartHomeApp:
         except PrologError as e:
             self._log(f"Error loading state: {e}", "error")
 
+    # [Member 3 - state.pl] Sync room cards with current state transitions
     def _update_ui_state(self) -> None:
         """Synchronizes card labels and buttons with authoritative self.current_state."""
         for item in self.current_state:
@@ -167,6 +182,7 @@ class SmartHomeApp:
                 lbl.configure(text="⚫ OFF", fg=st.STATUS_OFF_FG, bg=st.STATUS_OFF_BG)
                 btn.configure(text="Turn ON", bg=st.BTN_ON_BG)
 
+    # [Member 2 - actions.pl] Manual turn_on / turn_off action trigger
     def _on_manual_toggle(self, room: str) -> None:
         """Executes a single room action via Prolog."""
         status = next((r["status"] for r in self.current_state if r["room"] == room), None)
@@ -182,6 +198,8 @@ class SmartHomeApp:
             messagebox.showwarning("Action Inapplicable", e.message or str(e))
             self._log(f"Action rejected: {e}", "error")
 
+    # [Member 4 - planner.pl] Goal collection & planning request
+    # [Member 5 - execution.pl] Plan steps & execution trace display
     def _on_plan_and_execute(self) -> None:
         """Collects goal, runs DFS planner via Prolog, and updates state with trace."""
         goal = [{"room": r, "status": v.get().lower()} for r, v in self.goal_vars.items() if v.get().lower() in ["on", "off"]]
@@ -216,19 +234,23 @@ class SmartHomeApp:
             self._log(f"Planning failed: {e}", "error")
             messagebox.showwarning("Planning Result", e.message or str(e))
 
+    # [Member 4 - planner.pl] Reset desired goal controls
     def _clear_goal(self) -> None:
         for v in self.goal_vars.values():
             v.set("Keep Current")
 
+    # [Member 1 - domain.pl] Reset house to default initial state
     def _reset_state(self) -> None:
         self._clear_goal()
         self._load_initial_state()
 
+    # [Member 5 - execution.pl] Append formatted step/trace line to log panel
     def _log(self, text: str, tag: str = "") -> None:
         self.log_text.insert(tk.END, text + "\n", tag)
         self.log_text.see(tk.END)
 
 
+# [Member 6 - main.pl] GUI application entry point
 def main() -> None:
     root = tk.Tk()
     _app = SmartHomeApp(root)
